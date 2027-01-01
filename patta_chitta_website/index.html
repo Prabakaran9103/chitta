@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123b32">
+<title>Patta / Chitta Lookup</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#17231f;background:#f4f7f5}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:760px;margin:38px auto;padding:0 18px}
+header{background:#123b32;color:white;border-radius:22px;padding:25px 25px 23px;box-shadow:0 12px 30px #123b321c}
+h1{font-size:clamp(25px,5vw,34px);margin:0 0 8px;letter-spacing:-.7px}header p{margin:0;color:#d9e9e1;line-height:1.5}
+main{background:white;border:1px solid #e1e9e4;border-radius:20px;padding:23px;margin-top:18px;box-shadow:0 8px 26px #142c2010}
+h2{font-size:18px;margin:0 0 16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+label{display:block;font-size:13px;font-weight:650;margin:0 0 7px;color:#34463e}
+input,select{width:100%;border:1px solid #cbd8d0;border-radius:10px;padding:12px 11px;font:inherit;background:#fff;color:#17231f;min-height:45px}
+input:focus,select:focus{outline:3px solid #cce8d9;border-color:#28734e}
+.field{margin-bottom:15px}.full{grid-column:1/-1}
+button{width:100%;border:0;border-radius:11px;padding:14px;background:#176b49;color:white;font-weight:750;font-size:15px;cursor:pointer;margin-top:5px}
+button:disabled{opacity:.6;cursor:wait}.hint{font-size:12px;color:#64746b;line-height:1.5;margin:8px 0 0}
+#status{margin-top:16px;padding:13px;border-radius:11px;display:none;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.ok{background:#e9f7ee;color:#14532d}.err{background:#fff0ed;color:#9a3412}.info{background:#edf4fa;color:#17446b}
+.result{margin-top:16px;border:1px solid #e0e8e2;border-radius:13px;padding:15px;display:none}
+.result h3{margin:0 0 9px;font-size:16px}.result pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f6;padding:12px;border-radius:9px;font-size:12px;max-height:340px;overflow:auto}
+.download{display:inline-block;text-decoration:none;background:#123b32;color:white;padding:11px 14px;border-radius:9px;font-weight:700;margin-top:7px}
+footer{font-size:12px;color:#68766f;line-height:1.6;margin:17px 5px}
+@media(max-width:560px){.wrap{margin:18px auto}.grid{grid-template-columns:1fr}main{padding:18px}header{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Patta / Chitta Lookup</h1>
+<p>Tamil Nadu land-record lookup using the LandLens API. Enter the revenue codes and land details to request an available record.</p>
+</header>
+<main>
+<h2>Land details</h2>
+<form id="lookup">
+<div class="grid">
+<div class="field"><label for="district">District code *</label><input id="district" required placeholder="Enter district code"></div>
+<div class="field"><label for="taluk">Taluk code *</label><input id="taluk" required placeholder="Enter taluk code"></div>
+<div class="field full"><label for="village">Village code *</label><input id="village" required placeholder="Enter village code"></div>
+<div class="field full"><label for="type">Record type</label>
+<select id="type">
+<option value="auto">Auto (Patta / TSLR where applicable)</option>
+<option value="patta">Patta</option><option value="chitta">Chitta</option>
+<option value="a_register">A-Register</option><option value="tslr">TSLR (town survey)</option><option value="natham">Natham</option>
+</select></div>
+<div class="field"><label for="patta">Patta number</label><input id="patta" placeholder="Patta number"></div>
+<div class="field"><label for="survey">Survey number</label><input id="survey" placeholder="Survey number"></div>
+<div class="field"><label for="subdivision">Sub-division</label><input id="subdivision" placeholder="e.g. 4B"></div>
+<div class="field"><label for="ward">Ward code (TSLR)</label><input id="ward" placeholder="Optional"></div>
+<div class="field"><label for="block">Block code (TSLR)</label><input id="block" placeholder="Optional"></div>
+</div>
+<button id="submit" type="submit">Fetch land record</button>
+<p class="hint">* Required. Use the exact revenue codes from an authoritative source; do not guess them. Chitta lookups require a Patta number. A-register lookups generally require a survey subdivision.</p>
+</form>
+<div id="status" role="status"></div>
+<section class="result" id="result">
+<h3>Lookup response</h3>
+<div id="summary"></div>
+<a class="download" id="pdf" href="#" target="_blank" rel="noopener" style="display:none">Open / download PDF</a>
+<pre id="raw"></pre>
+</section>
+</main>
+<footer>
+This is an independent tool, not a Tamil Nadu Government website. It requires your own authorised LandLens API account. It does not bypass OTP, CAPTCHA, login, or other access controls. A returned ownership snapshot is not the same as an official downloadable certificate. Use only for land records you are authorised to access.
+</footer>
+</div>
+<script>
+const form=document.querySelector('#lookup'), btn=document.querySelector('#submit');
+const statusBox=document.querySelector('#status'), resultBox=document.querySelector('#result');
+const showStatus=(msg,kind='info')=>{statusBox.textContent=msg;statusBox.className=kind;statusBox.style.display='block'};
+function findPdf(x){
+ if(Array.isArray(x)){for(const v of x){const r=findPdf(v);if(r)return r}}
+ else if(x&&typeof x==='object'){
+  for(const [k,v] of Object.entries(x)){
+   if(typeof v==='string'&&/^https:\/\//i.test(v)&&/(pdf|document|file|download|patta|chitta|record)/i.test(k))return v;
+  }
+  for(const v of Object.values(x)){const r=findPdf(v);if(r)return r}
+ }
+ return null;
+}
+form.addEventListener('submit',async e=>{
+ e.preventDefault(); resultBox.style.display='none'; btn.disabled=true;btn.textContent='Fetching…';
+ showStatus('Contacting LandLens. A live register lookup may take some time.','info');
+ const val=id=>document.getElementById(id).value.trim();
+ const payload={record_type:val('type'),district_code:val('district'),taluk_code:val('taluk'),village_code:val('village')};
+ for(const [field,id] of [['patta_number','patta'],['survey_number','survey'],['sub_division','subdivision'],['ward_code','ward'],['block_code','block']])if(val(id))payload[field]=val(id);
+ if(!payload.patta_number&&!payload.survey_number){showStatus('Enter a Patta number or Survey number.','err');btn.disabled=false;btn.textContent='Fetch land record';return}
+ if(payload.record_type==='chitta'&&!payload.patta_number){showStatus('Chitta lookup requires a Patta number.','err');btn.disabled=false;btn.textContent='Fetch land record';return}
+ try{
+  const response=await fetch('/api/fetch-land-record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||`Request failed (${response.status})`);
+  resultBox.style.display='block';
+  const st=data.status||'unknown';
+  document.querySelector('#summary').textContent=`Status: ${st} | Credits charged: ${data.credits_charged??'not provided'}`;
+  document.querySelector('#raw').textContent=JSON.stringify(data,null,2);
+  const url=findPdf(data),link=document.querySelector('#pdf');
+  if(url){link.href=url;link.style.display='inline-block'}else{link.style.display='none'}
+  if(data.data?.record_type==='ownership_snapshot')showStatus('The API returned a stored ownership snapshot. This response does not include an official PDF.','info');
+  else if(url)showStatus('Record returned. Use the PDF button to open the document.','ok');
+  else showStatus('The API returned a response, but no PDF link was included.','info');
+ }catch(err){showStatus(err.message||'Unexpected error.','err')}
+ finally{btn.disabled=false;btn.textContent='Fetch land record'}
+});
+</script>
+</body>
+</html>
